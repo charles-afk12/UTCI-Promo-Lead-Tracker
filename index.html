@@ -42,6 +42,11 @@
   .msg { padding:12px 14px; border-radius:8px; border:1.5px solid var(--line); margin:0 0 16px; background:var(--bg); }
   .msg.bad { border-color:var(--bad); color:var(--bad); } .msg.warn { border-color:var(--warn); } .msg.ok { border-color:var(--ok); }
   .msg p { margin:0 0 8px; } .row { display:flex; gap:8px; flex-wrap:wrap; }
+  .hint { font-weight:400; color:var(--muted); }
+  .item { border:1.5px solid var(--line); border-radius:8px; padding:12px; margin-bottom:12px; background:var(--bg); }
+  .item h3 { font:700 15px var(--f-body); margin:0 0 8px; overflow-wrap:anywhere; }
+  .item .two { gap:10px; } .item .field { margin-bottom:0; }
+  .item input { background:var(--surface); }
   .hp { position:absolute; left:-9999px; width:1px; height:1px; overflow:hidden; }
   [hidden] { display:none !important; }
   .foot { margin-top:16px; font-size:14px; } .foot a { color:var(--muted); }
@@ -74,14 +79,13 @@
         <div class="field"><label class="f" for="phone">Mobile number <span class="req">*</span></label><input type="tel" id="phone" inputmode="tel" autocomplete="off" placeholder="09XX XXX XXXX"></div>
       </div>
       <fieldset><legend>Customer type <span class="req">*</span></legend><div class="chips" id="typeChips"></div></fieldset>
-      <div class="two">
-        <div class="field"><label class="f" for="product">Product or bundle</label><input type="text" id="product" autocomplete="off" placeholder="e.g. 20V drill set"></div>
+      <fieldset><legend>Promo codes <span class="hint">(tick every promo this customer takes)</span></legend><div class="chips" id="promoChips"></div></fieldset>
+      <div id="itemRows" hidden></div>
+      <div class="two" id="plainItem">
+        <div class="field"><label class="f" for="product">Product</label><input type="text" id="product" autocomplete="off" placeholder="e.g. 20V drill set"></div>
         <div class="field"><label class="f" for="qty">Quantity</label><input type="text" id="qty" inputmode="numeric" autocomplete="off" placeholder="1"></div>
       </div>
-      <div class="two">
-        <div class="field"><label class="f" for="promo">Promo code</label><select id="promo"></select></div>
-        <div class="field"><label class="f" for="sp">Assign to salesperson <span class="req">*</span></label><select id="sp"></select></div>
-      </div>
+      <div class="field"><label class="f" for="sp">Assign to salesperson <span class="req">*</span></label><select id="sp"></select></div>
       <div class="field"><label class="f" for="notes">Notes</label><textarea id="notes" placeholder="Anything Sales should know: delivery area, budget, when they need it"></textarea></div>
       <div class="hp" aria-hidden="true"><label>Leave this empty <input type="text" id="website" tabindex="-1" autocomplete="off"></label></div>
       <div class="msg bad" id="formErr" role="alert" hidden></div>
@@ -105,6 +109,33 @@
   function chips(box, name, items) { items.forEach(function (v) { box.append(el("label", { "class": "chip" }, el("input", { type: "radio", name: name, value: v }), el("span", { text: v }))); }); }
   function val(name) { var c = document.querySelector('input[name="' + name + '"]:checked'); return c ? c.value : ""; }
   function opts(sel, first, items) { sel.textContent = ""; sel.append(el("option", { value: "", text: first })); items.forEach(function (i) { sel.append(el("option", { value: i, text: i })); }); }
+
+  function renderItems() {
+    var box = $("itemRows"), picked = Array.prototype.map.call(document.querySelectorAll('input[name="promo"]:checked'), function (i) { return i.value; });
+    var old = {}; Array.prototype.forEach.call(box.querySelectorAll(".item"), function (n) { old[n.dataset.promo] = { p: n.querySelector(".ip").value, q: n.querySelector(".iq").value }; });
+    box.textContent = ""; box.hidden = !picked.length; $("plainItem").hidden = !!picked.length;
+    picked.forEach(function (code, i) {
+      var o = old[code] || { p: "", q: "" };
+      var ip = el("input", { type: "text", "class": "ip", autocomplete: "off", placeholder: "Product in this bundle", "aria-label": "Product for " + code });
+      var iq = el("input", { type: "text", "class": "iq", inputmode: "numeric", autocomplete: "off", placeholder: "Qty", "aria-label": "Quantity for " + code });
+      ip.value = o.p; iq.value = o.q;
+      var n = el("div", { "class": "item" }, el("h3", { text: code }), el("div", { "class": "two" }, el("div", { "class": "field" }, ip), el("div", { "class": "field" }, iq)));
+      n.dataset.promo = code; box.append(n);
+    });
+  }
+  function promoChips(list) {
+    var box = $("promoChips"); box.textContent = "";
+    if (!list.length) { box.append(el("span", { "class": "hint", text: "No promos are listed right now." })); return; }
+    list.forEach(function (v) {
+      var i = el("input", { type: "checkbox", name: "promo", value: v }); i.addEventListener("change", renderItems);
+      box.append(el("label", { "class": "chip" }, i, el("span", { text: v })));
+    });
+  }
+  function collectItems() {
+    var rows = document.querySelectorAll("#itemRows .item");
+    if (!rows.length) return [{ promo: "", product: $("product").value.trim(), qty: $("qty").value }];
+    return Array.prototype.map.call(rows, function (n) { return { promo: n.dataset.promo, product: n.querySelector(".ip").value.trim(), qty: n.querySelector(".iq").value }; });
+  }
   function showErr(t) { var e = $("formErr"); e.textContent = t || ""; e.hidden = !t; }
   function digits(s) { return String(s || "").replace(/\D/g, ""); }
 
@@ -124,7 +155,7 @@
     api({ action: "config" }).then(function (c) {
       if (c._status === 401) { try { localStorage.removeItem("utci_pin"); } catch (e) {} askPin(pin ? "That code is not right." : ""); return; }
       if (c._status !== 200) { askPin(c.error || "Could not load. Try again."); return; }
-      opts($("promo"), "No promo", c.promos || []); opts($("sp"), "Choose a salesperson", c.salespeople || []);
+      promoChips(c.promos || []); renderItems(); opts($("sp"), "Choose a salesperson", c.salespeople || []);
       if (c.sheetUrl) $("sheetLink").href = c.sheetUrl; else $("sheetLink").hidden = true;
       $("gate").hidden = true; $("app").hidden = false;
     }).catch(function () { askPin("No connection. Check your signal and try again."); });
@@ -137,7 +168,7 @@
 
   function send(force) {
     showErr("");
-    var d = { source: val("src"), brand: val("brand"), type: val("ctype"), name: $("name").value.trim(), phone: $("phone").value.trim(), product: $("product").value.trim(), qty: $("qty").value, promo: $("promo").value, salesperson: $("sp").value, notes: $("notes").value.trim(), website: $("website").value, force: !!force };
+    var d = { source: val("src"), brand: val("brand"), type: val("ctype"), name: $("name").value.trim(), phone: $("phone").value.trim(), items: collectItems(), salesperson: $("sp").value, notes: $("notes").value.trim(), website: $("website").value, force: !!force };
     var miss = [];
     if (!d.source) miss.push("where it came from"); if (!d.brand) miss.push("the page or brand"); if (!d.name) miss.push("the customer name");
     if (digits(d.phone).length < 7) miss.push("a mobile number"); if (!d.type) miss.push("the customer type"); if (!d.salesperson) miss.push("a salesperson");
@@ -155,8 +186,8 @@
       var note = [];
       if (r.email === "failed") note.push("The email did not go out.");
       if (r.discord === "failed") note.push("The Discord message did not go out.");
-      var done = $("done"); done.textContent = "Saved. " + d.name + " is assigned to " + r.salesperson + "." + (note.length ? " " + note.join(" ") + " Tell " + r.salesperson + " directly." : "");
-      done.hidden = false; $("form").reset(); $("dup").hidden = true; window.scrollTo(0, 0);
+      var done = $("done"); done.textContent = "Saved " + (r.rows > 1 ? r.rows + " rows" : "1 row") + ". " + d.name + " is assigned to " + r.salesperson + "." + (note.length ? " " + note.join(" ") + " Tell " + r.salesperson + " directly." : "");
+      done.hidden = false; $("form").reset(); renderItems(); $("dup").hidden = true; window.scrollTo(0, 0);
     }).catch(function () { showErr("No connection. Your entry is still here, try again."); })
       .finally(function () { b.disabled = false; b.textContent = "Save inquiry"; });
   }
