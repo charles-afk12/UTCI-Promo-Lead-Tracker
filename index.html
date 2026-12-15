@@ -47,6 +47,12 @@
   .item h3 { font:700 15px var(--f-body); margin:0 0 8px; overflow-wrap:anywhere; }
   .item .two { gap:10px; } .item .field { margin-bottom:0; }
   .item input { background:var(--surface); }
+  .btn.add { background:transparent; color:var(--ink); border:2px dashed var(--ink); }
+  .item.extra .chips { margin-bottom:10px; }
+  .item .top { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; }
+  .item .top h3 { margin:0; }
+  .btn.del { min-height:40px; padding:0 12px; font-size:14px; background:transparent; color:var(--bad); border-color:var(--bad); }
+  #addHint { margin:6px 0 0; font-size:14px; }
   .hp { position:absolute; left:-9999px; width:1px; height:1px; overflow:hidden; }
   [hidden] { display:none !important; }
   .foot { margin-top:16px; font-size:14px; } .foot a { color:var(--muted); }
@@ -85,6 +91,8 @@
         <div class="field"><label class="f" for="product">Product</label><input type="text" id="product" autocomplete="off" placeholder="e.g. 20V drill set"></div>
         <div class="field"><label class="f" for="qty">Quantity</label><input type="text" id="qty" inputmode="numeric" autocomplete="off" placeholder="1"></div>
       </div>
+      <div id="extraRows"></div>
+      <div class="field"><button type="button" class="btn add block" id="addLine">+ Add another product</button><p class="hint" id="addHint" hidden>That's the most for one customer (10). Save, then log the rest as a new entry.</p></div>
       <div class="field"><label class="f" for="sp">Assign to salesperson <span class="req">*</span></label><select id="sp"></select></div>
       <div class="field"><label class="f" for="notes">Notes</label><textarea id="notes" placeholder="Anything Sales should know: delivery area, budget, when they need it"></textarea></div>
       <div class="hp" aria-hidden="true"><label>Leave this empty <input type="text" id="website" tabindex="-1" autocomplete="off"></label></div>
@@ -122,6 +130,7 @@
       var n = el("div", { "class": "item" }, el("h3", { text: code }), el("div", { "class": "two" }, el("div", { "class": "field" }, ip), el("div", { "class": "field" }, iq)));
       n.dataset.promo = code; box.append(n);
     });
+    if ($("addLine")) renumber();
   }
   function promoChips(list) {
     var box = $("promoChips"); box.textContent = "";
@@ -133,8 +142,44 @@
   }
   function collectItems() {
     var rows = document.querySelectorAll("#itemRows .item");
-    if (!rows.length) return [{ promo: "", product: $("product").value.trim(), qty: $("qty").value }];
-    return Array.prototype.map.call(rows, function (n) { return { promo: n.dataset.promo, product: n.querySelector(".ip").value.trim(), qty: n.querySelector(".iq").value }; });
+    var extra = extraItems(), base;
+    if (!rows.length) {
+      base = [{ promo: "", product: $("product").value.trim(), qty: $("qty").value }];
+      if (!base[0].product && !digits(base[0].qty) && extra.length) base = []; // first product box left empty, extra lines used instead
+    } else {
+      base = Array.prototype.map.call(rows, function (n) { return { promo: n.dataset.promo, product: n.querySelector(".ip").value.trim(), qty: n.querySelector(".iq").value }; });
+    }
+    return base.concat(extra);
+  }
+  var MAX_LINES = 10, lineSeq = 0;
+  function baseCount() { return document.querySelectorAll("#itemRows .item").length || 1; }
+  function renumber() {
+    var b = baseCount(), ex = document.querySelectorAll("#extraRows .item");
+    Array.prototype.forEach.call(ex, function (n, i) { n.querySelector("h3").textContent = "Product " + (b + i + 1); });
+    var full = b + ex.length >= MAX_LINES; $("addLine").disabled = full; $("addHint").hidden = !full;
+  }
+  function addLine() {
+    if (baseCount() + document.querySelectorAll("#extraRows .item").length >= MAX_LINES) return;
+    var name = "lb" + (++lineSeq), top = val("brand"), box = el("div", { "class": "chips" });
+    BRANDS.forEach(function (v) {
+      var r = el("input", { type: "radio", name: name, value: v }); if (v === top) r.checked = true;
+      box.append(el("label", { "class": "chip" }, r, el("span", { text: v })));
+    });
+    var ip = el("input", { type: "text", "class": "ip", autocomplete: "off", placeholder: "Product", "aria-label": "Product" });
+    var iq = el("input", { type: "text", "class": "iq", inputmode: "numeric", autocomplete: "off", placeholder: "Qty", "aria-label": "Quantity" });
+    var n = el("div", { "class": "item extra" },
+      el("div", { "class": "top" }, el("h3", { text: "" }), el("button", { type: "button", "class": "btn del", text: "Remove", onclick: function () { n.remove(); renumber(); } })),
+      box, el("div", { "class": "two" }, el("div", { "class": "field" }, ip), el("div", { "class": "field" }, iq)));
+    n.dataset.brandName = name; $("extraRows").append(n); renumber(); ip.focus();
+  }
+  function clearExtras() { $("extraRows").textContent = ""; renumber(); }
+  function extraItems() {
+    var out = [];
+    Array.prototype.forEach.call(document.querySelectorAll("#extraRows .item"), function (n) {
+      var it = { promo: "", brand: val(n.dataset.brandName), product: n.querySelector(".ip").value.trim(), qty: n.querySelector(".iq").value };
+      if (it.product || digits(it.qty)) out.push(it); // an empty extra line is left out
+    });
+    return out;
   }
   function showErr(t) { var e = $("formErr"); e.textContent = t || ""; e.hidden = !t; }
   function digits(s) { return String(s || "").replace(/\D/g, ""); }
@@ -187,10 +232,11 @@
       if (r.email === "failed") note.push("The email did not go out.");
       if (r.discord === "failed") note.push("The Discord message did not go out.");
       var done = $("done"); done.textContent = "Saved " + (r.rows > 1 ? r.rows + " rows" : "1 row") + ". " + d.name + " is assigned to " + r.salesperson + "." + (note.length ? " " + note.join(" ") + " Tell " + r.salesperson + " directly." : "");
-      done.hidden = false; $("form").reset(); renderItems(); $("dup").hidden = true; window.scrollTo(0, 0);
+      done.hidden = false; $("form").reset(); clearExtras(); renderItems(); $("dup").hidden = true; window.scrollTo(0, 0);
     }).catch(function () { showErr("No connection. Your entry is still here, try again."); })
       .finally(function () { b.disabled = false; b.textContent = "Save inquiry"; });
   }
+  $("addLine").addEventListener("click", addLine);
   $("form").addEventListener("submit", function (e) { e.preventDefault(); send(false); });
   $("phone").addEventListener("input", function () { $("dup").hidden = true; });
   $("form").addEventListener("input", function () { $("done").hidden = true; });
