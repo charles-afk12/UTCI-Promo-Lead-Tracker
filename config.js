@@ -1,1 +1,1 @@
-window.LEAD_API = "https://script.google.com/macros/s/AKfycbzC8Cf-kNEO4B3xwQ_8wd8TEhsP9LYKEF72grN8ifmFczN5CcCTZIu9yZj6r4kr-89D/exec";
+window.LEAD_API = "https://script.google.com/macros/s/AKfycbwYdI24vOyVq18Iefj2UqpricXIuuhBemoWvgYsHrlKtDcb8TfK7eBK9ear_Ci4WvwA/exec";
